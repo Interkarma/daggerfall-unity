@@ -774,6 +774,11 @@ namespace DaggerfallWorkshop.Game.Formulas
             if (TryGetOverride("CalculateHandToHandAttackDamage", out del))
                 return del(attacker, target, damageModifier, player);
 
+            //for compatibility with overrides using old signature
+            Func<DaggerfallEntity, DaggerfallEntity, int, int> delOld;
+            if (TryGetOverride("CalculateHandToHandAttackDamage", out delOld))
+                return delOld(attacker, target, damageModifier);
+
             int minBaseDamage = CalculateHandToHandMinDamage(attacker.Skills.GetLiveSkillValue(DFCareer.Skills.HandToHand));
             int maxBaseDamage = CalculateHandToHandMaxDamage(attacker.Skills.GetLiveSkillValue(DFCareer.Skills.HandToHand));
             int damage = UnityEngine.Random.Range(minBaseDamage, maxBaseDamage + 1);
