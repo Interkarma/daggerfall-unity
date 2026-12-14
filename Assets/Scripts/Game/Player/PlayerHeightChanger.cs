@@ -101,10 +101,16 @@ namespace DaggerfallWorkshop.Game
             set { ChangeStandingHeightAdjustment(value); }
         }
 
+        //public bool to revert to old behavior
+        //returns eye position from body if bool is false, main camera position if true
+        public bool LegacyEyePosition;
         public Vector3 EyePosition
         {
             get
             {
+                if (LegacyEyePosition)
+                    return mainCamera.transform.position;
+
                 return controller.transform.position + controller.center + (Vector3.up * (controller.height / 2));
             }
         }
