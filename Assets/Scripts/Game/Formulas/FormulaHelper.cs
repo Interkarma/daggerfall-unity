@@ -783,9 +783,14 @@ namespace DaggerfallWorkshop.Game.Formulas
 
         public static int CalculateHandToHandAttackDamage(DaggerfallEntity attacker, DaggerfallEntity target, int damageModifier, bool player)
         {
-            Func<DaggerfallEntity, DaggerfallEntity, int, int> del;
+            Func<DaggerfallEntity, DaggerfallEntity, int, bool, int> del;
             if (TryGetOverride("CalculateHandToHandAttackDamage", out del))
-                return del(attacker, target, damageModifier);
+                return del(attacker, target, damageModifier, player);
+
+            //for compatibility with overrides using old signature
+            Func<DaggerfallEntity, DaggerfallEntity, int, int> delOld;
+            if (TryGetOverride("CalculateHandToHandAttackDamage", out delOld))
+                return delOld(attacker, target, damageModifier);
 
             int minBaseDamage = CalculateHandToHandMinDamage(attacker.Skills.GetLiveSkillValue(DFCareer.Skills.HandToHand));
             int maxBaseDamage = CalculateHandToHandMaxDamage(attacker.Skills.GetLiveSkillValue(DFCareer.Skills.HandToHand));
