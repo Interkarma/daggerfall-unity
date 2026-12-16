@@ -103,7 +103,7 @@ namespace DaggerfallWorkshop.Game
 
         //public bool to revert to old behavior
         //returns eye position from body if bool is false, main camera position if true
-        public bool LegacyEyePosition;
+        public bool LegacyEyePosition = true;
         public Vector3 EyePosition
         {
             get
