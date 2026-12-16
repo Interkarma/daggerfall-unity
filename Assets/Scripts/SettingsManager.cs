@@ -71,6 +71,9 @@ namespace DaggerfallWorkshop
         const string settingsIniName = "settings.ini";
         const string settingsBakExt = ".bak";
         const string settingsDistIniName = "settings-{0}.ini";
+        const string controllerActionKeyNamesIniName = "ControllerActionKeyNames.ini";
+        const string controllerActionKeyNamesIniXBoxName = "ControllerActionKeyNames - XBox.ini";
+        const string controllerActionKeyNamesIniDS4Name = "ControllerActionKeyNames - DualShock 4.ini";
 
         const string sectionDaggerfall = "Daggerfall";
         const string sectionVideo = "Video";
@@ -296,6 +299,7 @@ namespace DaggerfallWorkshop
         //public float WeaponSensitivity { get; set; }
         public bool MovementAcceleration { get; set; }
         public bool ToggleSneak { get; set; }
+        public bool ToggleRun { get; set; }
         public int WeaponSwingMode { get; set; }
         public int CameraRecoilStrength { get; set; }
         public float MusicVolume { get; set; }
@@ -349,6 +353,9 @@ namespace DaggerfallWorkshop
         public bool GuildQuestListBox { get; set; }
         public bool BowLeftHandWithSwitching { get; set; }
         public int LoiterLimitInHours { get; set; }
+
+        // Controller action key names
+        public static Dictionary<String, String> ControllerActionKeyNames = new Dictionary<String, String>();
 
         #endregion
 
@@ -408,7 +415,7 @@ namespace DaggerfallWorkshop
 
             ResolutionWidth = GetInt(sectionVideo, "ResolutionWidth");
             ResolutionHeight = GetInt(sectionVideo, "ResolutionHeight");
-            RetroRenderingMode = GetInt(sectionVideo, "RetroRenderingMode", 0, 2);
+            RetroRenderingMode = GetInt(sectionVideo, "RetroRenderingMode", 0, 7);
             PostProcessingInRetroMode = GetInt(sectionVideo, "PostProcessingInRetroMode");
             UseMipMapsInRetroMode = GetBool(sectionVideo, "UseMipMapsInRetroMode");
             RetroModeAspectCorrection = GetInt(sectionVideo, "RetroModeAspectCorrection", 0, 2);
@@ -535,6 +542,7 @@ namespace DaggerfallWorkshop
             JoystickDeadzone = GetFloat(sectionControls, "JoystickDeadzone", 0.001f, 1.0f);
             EnableController = GetBool(sectionControls, "EnableController");
             ToggleSneak = GetBool(sectionControls, "ToggleSneak");
+            ToggleRun = GetBool(sectionControls, "ToggleRun");
             HeadBobbing = GetBool(sectionControls, "HeadBobbing");
             Handedness = GetInt(sectionControls, "Handedness", 0, 3);
             WeaponAttackThreshold = GetFloat(sectionControls, "WeaponAttackThreshold", 0.001f, 1.0f);
@@ -588,6 +596,10 @@ namespace DaggerfallWorkshop
             GuildQuestListBox = GetBool(sectionEnhancements, "GuildQuestListBox");
             BowLeftHandWithSwitching = GetBool(sectionEnhancements, "BowLeftHandWithSwitching");
             LoiterLimitInHours = GetInt(sectionEnhancements, "LoiterLimitInHours");
+
+            // Load action key names for controllers
+            LoadControllerActionKeyNames();
+
         }
 
         /// <summary>
@@ -738,6 +750,7 @@ namespace DaggerfallWorkshop
             SetFloat(sectionControls, "JoystickDeadzone", JoystickDeadzone);
             SetBool(sectionControls, "EnableController", EnableController);
             SetBool(sectionControls, "ToggleSneak", ToggleSneak);
+            SetBool(sectionControls, "ToggleRun", ToggleRun);
             SetBool(sectionControls, "HeadBobbing", HeadBobbing);
             SetInt(sectionControls, "Handedness", Handedness);
             SetFloat(sectionControls, "WeaponAttackThreshold", WeaponAttackThreshold);
@@ -883,6 +896,48 @@ namespace DaggerfallWorkshop
                     Debug.LogFormat("Failed to write {0}", name);
                 }
             }
+        }
+
+        void CreateDefaultActionKeyNamesFile(string userIniPath, string iniName)
+        {
+            // Load the ini file put into Resources folder at build time.
+            TextAsset asset = Resources.Load<TextAsset>(iniName);
+
+            // Convert to string with UTF8 encoding and create file with UTF8 encoding.
+            // Needed to keep non-ASCII characters used by other languages than English.
+            string iniText = System.Text.Encoding.UTF8.GetString(asset.bytes);
+            File.WriteAllText(userIniPath, iniText, System.Text.Encoding.UTF8);
+
+            Debug.LogFormat("Creating new '{0}' at path '{1}'", iniName, PersistentDataPath);
+        }
+
+        void LoadControllerActionKeyNames()
+        {
+            // Must have ControllerActionKeyNames.ini in persistent data path
+            string controllerIniPath = Path.Combine(PersistentDataPath, controllerActionKeyNamesIniName);
+            if (!File.Exists(controllerIniPath))
+                CreateDefaultActionKeyNamesFile(controllerIniPath, controllerActionKeyNamesIniName);
+
+            // Load controller key names from ini file
+            IniData controllerIniData;
+            controllerIniData = iniParser.ReadFile(controllerIniPath);
+
+            // Store controller key names into dictionary
+            ControllerActionKeyNames = controllerIniData.Global.ToDictionary(kd => kd.KeyName, kd => kd.Value);
+
+            // Log ini path in use
+            Debug.LogFormat("Using '{0}' at path '{1}'", controllerActionKeyNamesIniName, controllerIniPath);
+
+            // Check if both ini file examples are present in the persistent data path.
+            // If not, extract them from the Resources folder and create them in the persistent data path.
+
+            controllerIniPath = Path.Combine(PersistentDataPath, controllerActionKeyNamesIniXBoxName);
+            if (!File.Exists(controllerIniPath))
+                CreateDefaultActionKeyNamesFile(controllerIniPath, controllerActionKeyNamesIniXBoxName);
+
+            controllerIniPath = Path.Combine(PersistentDataPath, controllerActionKeyNamesIniDS4Name);
+            if (!File.Exists(controllerIniPath))
+                CreateDefaultActionKeyNamesFile(controllerIniPath, controllerActionKeyNamesIniDS4Name);
         }
 
         string GetData(string sectionName, string valueName)

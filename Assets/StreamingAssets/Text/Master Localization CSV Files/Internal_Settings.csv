@@ -23,6 +23,7 @@ weaponSwingMode,Weapon Swing Mode
 bowDrawback,Bows - draw and release
 toggleSneak,Toggle Sneak
 meleeAttackFriendlyProtection,Protect Friendlies and Neutrals
+toggleRun,Toggle Run
 mouseWeaponAttackThreshold,Mouse Weapon Attack Threshold
 Escape,Escape
 AutoRun,AutoRun
