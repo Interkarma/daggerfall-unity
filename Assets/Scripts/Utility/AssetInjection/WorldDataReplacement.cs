@@ -17,6 +17,15 @@ using DaggerfallConnect.Arena2;
 
 namespace DaggerfallWorkshop.Utility.AssetInjection
 {
+    /// <summary>
+    /// Thrown when WorldDataReplacement can’t load or parse the expected JSON for a block.
+    /// </summary>
+    public class WorldDataReplacementException : System.Exception
+    {
+        public WorldDataReplacementException(string message) : base(message) { }
+        public WorldDataReplacementException(string message, System.Exception inner) : base(message, inner) { }
+    }
+
     public struct BlockRecordKey
     {
         public int blockIndex;
@@ -42,6 +51,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
     {
         #region Fields & Constants
 
+        public const int AutoMapDataSize = 64 * 64;
         const int noReplacementIndicator = -1;
         const string worldData = "WorldData";
         static readonly string worldDataPath = Path.Combine(Application.streamingAssetsPath, worldData);
@@ -375,6 +385,11 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                     return false;
                 }
                 dfBlock.Index = block;
+
+                // For RMB blocks, check for individual building overrides and replace those records.
+                if (blockName.EndsWith(".RMB"))
+                    ReplaceRmbBlockBuildingData(blockName, block, ref dfBlock);
+
 #if !UNITY_EDITOR   // Cache block data for added/replaced blocks (unless running in editor)
                 blocks.Add(blockKey, dfBlock);
 #endif
@@ -383,6 +398,39 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             }
             dfBlock = noReplacementBlock;
             return false;
+        }
+
+        /// <summary>
+        /// Replaces overridden RMB block data records with specific building data, if found.
+        /// </summary>
+        /// <param name="blockName">Block name</param>
+        /// <param name="blockIndex">Block index</param>
+        /// <param name="dfBlock">DFBlock data to modify</param>
+        private static void ReplaceRmbBlockBuildingData(string blockName, int blockIndex, ref DFBlock dfBlock)
+        {
+            int recordCount = dfBlock.RmbBlock.SubRecords.Length;
+            BuildingReplacementData buildingReplacementData;
+            for (int i = 0; i < recordCount; i++)
+            {
+                // Check for replacement building data and use it if found
+                if (GetBuildingReplacementData(blockName, blockIndex, i, out buildingReplacementData))
+                {
+                    // Only replace the Exterior and Interior parts of the subrecord, leaving building coordinates and rotation as specified by the override RMB
+                    dfBlock.RmbBlock.SubRecords[i].Exterior = buildingReplacementData.RmbSubRecord.Exterior;
+                    dfBlock.RmbBlock.SubRecords[i].Interior = buildingReplacementData.RmbSubRecord.Interior;
+
+                    // Update the corresponding entry in the building data list where appropriate
+                    if (buildingReplacementData.FactionId > 0)
+                        dfBlock.RmbBlock.FldHeader.BuildingDataList[i].FactionId = buildingReplacementData.FactionId;
+                    dfBlock.RmbBlock.FldHeader.BuildingDataList[i].BuildingType = (DFLocation.BuildingTypes)buildingReplacementData.BuildingType;
+                    if (buildingReplacementData.Quality > 0)
+                        dfBlock.RmbBlock.FldHeader.BuildingDataList[i].Quality = buildingReplacementData.Quality;
+                    if (buildingReplacementData.NameSeed > 0)
+                        dfBlock.RmbBlock.FldHeader.BuildingDataList[i].NameSeed = buildingReplacementData.NameSeed;
+
+                    ApplyBuildingReplacementAutoMapData(buildingReplacementData, ref dfBlock.RmbBlock.FldHeader.AutoMapData);
+                }
+            }
         }
 
         /// <summary>
@@ -447,6 +495,23 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             return (locationIndex * 100) + regionIndex;
         }
 
+        /// <summary>
+        /// Applies automap data from that defined in building replacement data. Values of '30' will be ignored allowing only the relevant parts to be modified.
+        /// </summary>
+        /// <param name="buildingData">BuildingReplacementData input</param>
+        /// <param name="blockAutoMapData">A reference to the block automap data byte array to merge into</param>
+        public static void ApplyBuildingReplacementAutoMapData(BuildingReplacementData buildingData, ref byte[] blockAutoMapData)
+        {
+            if (buildingData.AutoMapData != null && buildingData.AutoMapData.Length == AutoMapDataSize)
+            {
+                for (int i = 0; i < AutoMapDataSize; i++)
+                {
+                    if (buildingData.AutoMapData[i] != 30)
+                        blockAutoMapData[i] = buildingData.AutoMapData[i];
+                }
+            }
+        }
+
         #endregion
 
         #region Private Methods
@@ -486,7 +551,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                     // RMB blocks
                     foreach (string blockName in dfLocation.Exterior.ExteriorData.BlockNames)
                         if (blocksFile.GetBlockIndex(blockName) == -1)
-                            AssignNextIndex(blockName);
+                            AssignNewIndex(blockName);
 
                     // RDB blocks
                     if (dfLocation.Dungeon.Blocks != null)
@@ -495,13 +560,98 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                         {
                             string blockName = dungeonBlock.BlockName;
                             if (blocksFile.GetBlockIndex(blockName) == -1)
-                                AssignNextIndex(blockName);
+                                AssignNewIndex(blockName);
                         }
                     }
                     return true;
                 }
             }
             return false;
+        }
+
+        public static void AssignNewIndex(string blockName)
+        {
+            string fileName = GetDFBlockReplacementFilename(blockName, WorldDataVariants.NoVariant);
+
+            int jsonBlockIndex;
+            DFBlock? dfBlock = null; // Make blockData nullable
+            TextAsset blockReplacementJsonAsset;
+
+            // Seek from loose files
+            if (File.Exists(Path.Combine(worldDataPath, fileName)))
+            {
+                string blockReplacementJson = File.ReadAllText(Path.Combine(worldDataPath, fileName));
+                try
+                {
+                    dfBlock = (DFBlock)SaveLoadManager.Deserialize(typeof(DFBlock), blockReplacementJson);
+                }
+                catch (System.InvalidCastException e)
+                {
+                    Debug.LogError($"Invalid JSON format for block '{blockName}': {e.Message}");
+                    throw new WorldDataReplacementException(
+                        $"Block '{blockName}' JSON could not be cast to DFBlock.", e
+                    );
+                }
+            }
+            // Seek from mods
+            else if (ModManager.Instance != null && ModManager.Instance.TryGetAsset(fileName, false, out blockReplacementJsonAsset))
+            {
+                try
+                {
+                    dfBlock = (DFBlock)SaveLoadManager.Deserialize(typeof(DFBlock), blockReplacementJsonAsset.text);
+                }
+                catch (System.InvalidCastException e)
+                {
+                    Debug.LogError($"Invalid JSON format for block '{blockName}': {e.Message}");
+                    throw new WorldDataReplacementException(
+                        $"Block '{blockName}' JSON could not be cast to DFBlock.", e
+                    );
+                }
+            }
+
+            // Ensure blockData was successfully assigned
+            if (!dfBlock.HasValue)
+            {
+                Debug.LogError($"Failed to load block data for blockName: {blockName}");
+                throw new WorldDataReplacementException(
+                    $"Block '{blockName}' does not have a valid Index in its JSON file."
+                );
+            }
+
+            // Grab the variant key
+            string blockKey = blockName + WorldDataVariants.NoVariant;
+
+            // Check for the "Index" field and assign its value
+            jsonBlockIndex = dfBlock.Value.Index;
+
+            // If jsonBlockIndex is invalid (less than or equal to nextBlockIndex) or index is already taken, use fallback method
+            if (jsonBlockIndex <= nextBlockIndex
+                || newBlockNames.ContainsKey(jsonBlockIndex)
+                || newBlockIndices.ContainsKey(blockName))
+            {
+                int newIndex = nextBlockIndex;
+
+                AssignNextIndex(blockName);
+
+                if (!blocks.ContainsKey(blockKey))
+                {
+                    // Update DFBlock index
+                    DFBlock block = dfBlock.Value;
+                    block.Index = newIndex;
+                    blocks[blockKey] = block;
+                }
+
+                return;
+            }
+
+            // Add to cache
+            newBlockNames[jsonBlockIndex] = blockName;
+            newBlockIndices[blockName] = jsonBlockIndex;
+            Debug.LogFormat("Found a new DFBlock: {0}, (assigned index: {1})", blockName, jsonBlockIndex);
+
+            // Cache the full DFBlock
+            if (!blocks.ContainsKey(blockKey))
+                blocks[blockKey] = dfBlock.Value;
         }
 
         private static void AssignNextIndex(string blockName)

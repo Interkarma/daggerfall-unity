@@ -15,15 +15,13 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Collections.Generic;
 using System.Linq;
-using DaggerfallWorkshop;
 using DaggerfallWorkshop.Utility;
 using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
-using DaggerfallWorkshop.Game.UserInterfaceWindows;
 using FullSerializer;
 using DaggerfallWorkshop.Game.Banking;
+using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.Guilds;
-using DaggerfallWorkshop.Game.Serialization;
 
 namespace DaggerfallWorkshop.Game.Questing
 {
@@ -44,6 +42,8 @@ namespace DaggerfallWorkshop.Game.Questing
         int p1;                     // Parameter 1
         int p2;                     // Parameter 2
         int p3;                     // Parameter 3
+        int[] alternateDungeonTypeIndices; // DFU extension for remote dungeons
+        bool listedSitesOnly;              // DFU extension for remote dungeons
 
         SiteDetails siteDetails;    // Site found using inputs
 
@@ -145,8 +145,7 @@ namespace DaggerfallWorkshop.Game.Questing
             base.SetResource(line);
 
             // Match string for Place variants
-            string matchStr = @"(Place|place) (?<symbol>[a-zA-Z0-9_.-]+) (?<siteType>local|remote|permanent) (?<siteName>\w+)|" +
-                              @"(Place|place) (?<symbol>[a-zA-Z0-9_.-]+) (?<siteType>randompermanent) (?<siteList>[a-zA-Z0-9_.,]+)";
+            string matchStr = @"(Place|place) (?<symbol>[a-zA-Z0-9_.-]+) (?<siteType>local|remote|permanent|randompermanent) (?<siteList>[a-zA-Z0-9_.,]+)(?<only> only)?";
 
             // Try to match source line with pattern
             bool randomSiteList = false;
@@ -184,21 +183,25 @@ namespace DaggerfallWorkshop.Game.Questing
                     throw new Exception(string.Format("Place found no site type match found for source: '{0}'. Must be local|remote|permanent.", line));
                 }
 
+                string only = match.Groups["only"].Value;
+                listedSitesOnly = (string.Compare(only, " only", true) == 0);
+
                 // Get place name for parameter lookup
-                name = match.Groups["siteName"].Value;
-                if (string.IsNullOrEmpty(name) && !randomSiteList)
-                {
-                    throw new Exception(string.Format("Place site name empty for source: '{0}'", line));
-                }
+                string srcSiteList = match.Groups["siteList"].Value;
+                string[] siteNames = srcSiteList.Split(',');
 
                 // Pick one permanent place from random site list
                 if (randomSiteList)
                 {
-                    string srcSiteList = match.Groups["siteList"].Value;
-                    string[] siteNames = srcSiteList.Split(',');
                     if (siteNames == null || siteNames.Length == 0)
                         throw new Exception(string.Format("Place randompermanent must have at least one site name in source: '{0}'", line));
                     name = siteNames[UnityEngine.Random.Range(0, siteNames.Length)];
+                }
+                else // !randomSiteList
+                {
+                    if (siteNames == null || siteNames.Length == 0)
+                        throw new Exception(string.Format("Place site name empty for source: '{0}'", line));
+                    name = siteNames[0];
                 }
 
                 // Try to read place variables from data table
@@ -213,6 +216,24 @@ namespace DaggerfallWorkshop.Game.Questing
                 else
                 {
                     throw new Exception(string.Format("Could not find place name in data table: '{0}'", name));
+                }
+
+                // Alternate places (used for remote dungeon types)
+                if (siteNames.Length > 1)
+                {
+                    alternateDungeonTypeIndices = new int[siteNames.Length - 1];
+                    for (int i = 1; i < siteNames.Length; i++)
+                    {
+                        if (placesTable.HasValue(siteNames[i]))
+                        {
+                            // Store value
+                            alternateDungeonTypeIndices[i - 1] = CustomParseInt(placesTable.GetValue("p2", siteNames[i]));
+                        }
+                        else
+                        {
+                            throw new Exception(string.Format("Could not find place name in data table: '{0}'", siteNames[i]));
+                        }
+                    }
                 }
 
                 // Handle place by scope
@@ -671,6 +692,25 @@ namespace DaggerfallWorkshop.Game.Questing
             }
         }
 
+        /// For dungeon types check StreamingAssets\Tables\Quests-Places.txt
+        public static bool IsPlayerAtDungeonType(int p2)
+        {
+            // Get component handling player world status and transitions
+            PlayerEnterExit playerEnterExit = GameManager.Instance.PlayerEnterExit;
+            if (!playerEnterExit)
+                return false;
+
+            // Only dungeons
+            if (!playerEnterExit.IsPlayerInsideDungeon)
+                return false;
+
+            // Any dungeon will do
+            if (p2 == -1)
+                return true;
+
+            return p2 == (int)GameManager.Instance.PlayerEnterExit.Dungeon.Summary.DungeonType;
+        }
+
         #endregion
 
         #region Local Site Methods
@@ -752,10 +792,6 @@ namespace DaggerfallWorkshop.Game.Questing
                 default:
                     throw new Exception(string.Format("An unknown P1 value of {0} was encountered for Place {1}", p1, Symbol.Original));
             }
-
-            // If searching for a dungeon and first numbered choice not found, then try again with any random dungeon type
-            if (!result && p1 == 1)
-                result = SelectRemoteDungeonSite(-1);
 
             // Throw exception when remote place could not be selected, e.g. a dungeon of that type does not exist in this region
             if (!result)
@@ -876,13 +912,52 @@ namespace DaggerfallWorkshop.Game.Questing
 
             // Get indices for all dungeons of this type
             int[] foundIndices = CollectDungeonIndicesOfType(regionData, dungeonTypeIndex);
+
+            //Debug.LogFormat("Found a total of {0} possible dungeons of type {1} in {2}", foundIndices == null ? 0 : foundIndices.Length, dungeonTypeIndex, regionData.Name);
+
+            if (dungeonTypeIndex >= 0)
+            {
+                int equivalentIndex = 0;
+                if (foundIndices == null)
+                {
+                    foundIndices = new int[] {};
+                }
+                // Add equivalence(s) if too few dungeons to select from
+                while (foundIndices.Length < DaggerfallUnity.Settings.DungeonsPoolSizeTarget)
+                {
+                    Debug.LogFormat("Dungeon candidates list too short ({}) for proper randomization", foundIndices.Length);
+                    if (alternateDungeonTypeIndices != null && alternateDungeonTypeIndices.Length > equivalentIndex)
+                    {
+                        int[] equivalentIndices = CollectDungeonIndicesOfType(regionData, alternateDungeonTypeIndices[equivalentIndex]);
+                        if (equivalentIndices != null && equivalentIndices.Length > 0)
+                        {
+                            Debug.LogFormat("Adding {0} possible dungeons of type {1} by equivalence", equivalentIndices.Length, alternateDungeonTypeIndices[equivalentIndex]);
+                            foundIndices = foundIndices.Concat(equivalentIndices).ToArray();
+                        }
+                        equivalentIndex++;
+                    }
+                    else
+                    {
+                        if (!listedSitesOnly)
+                        {
+                            // If everything failed, pick any dungeon (DFU classic behavior)
+                            Debug.LogFormat("Falling back to picking any dungeon (classic DFU behavior)");
+                            foundIndices = CollectDungeonIndicesOfType(regionData, -1);
+                        }
+                        else
+                        {
+                            Debug.LogFormat("No dungeon types fallback, continuing with available pool");
+                        }
+                        break;
+                    }
+                }
+            }
+
             if (foundIndices == null || foundIndices.Length == 0)
             {
                 Debug.LogFormat("Could not find any random dungeons of type {0} in {1}", dungeonTypeIndex, regionData.Name);
                 return false;
             }
-
-            //Debug.LogFormat("Found a total of {0} possible dungeons of type {1} in {2}", foundIndices.Length, dungeonTypeIndex, regionData.Name);
 
             // Select a random dungeon location index from available list
             int index = UnityEngine.Random.Range(0, foundIndices.Length);
@@ -1284,8 +1359,13 @@ namespace DaggerfallWorkshop.Game.Questing
             if (RMBLayout.IsResidence(buildingType))
             {
                 // Generate a random surname for this residence
-                //DFRandom.srand(Time.renderedFrameCount);
-                string surname = DaggerfallUnity.Instance.NameHelper.Surname(Utility.NameHelper.BankTypes.Breton);
+                string surname = DaggerfallUnity.Instance.NameHelper.Surname(MapsFile.GetNameBankOfRegion(location.RegionIndex));
+                if (string.IsNullOrEmpty(surname))
+                {
+                    // Redguards have just a single name
+                    surname = DaggerfallUnity.Instance.NameHelper.FirstName(MapsFile.GetNameBankOfRegion(location.RegionIndex), (Genders)UnityEngine.Random.Range(0, 1));
+                }
+
                 buildingName = TextManager.Instance.GetLocalizedText("theNamedResidence").Replace("%s", surname);
             }
             else

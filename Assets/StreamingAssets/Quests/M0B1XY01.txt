@@ -16,11 +16,11 @@ QuestorOffer:  [1000]
 <ce>                 of flyin' carnivores -- harpies -- who
 <ce>               are making a bunch of travelling merchants
 <ce>                real nervous. Will _reward_ gold get you
-<ce>                       over to ___mondung_ and a
+<ce>                       over to ___mondung_ for a
 <ce>                      little hackin' 'n slashin'?
 
 RefuseQuest:  [1001]
-<ce>                      Too bad. Seemed pretty like
+<ce>                         Too bad. Seemed like
 <ce>                   a pretty damn generous deal to me.
 
 AcceptQuest:  [1002]
@@ -36,7 +36,7 @@ AcceptQuest:  [1002]
 <ce>                            get outta here.
 
 QuestFail:  [1003]
-<ce>                  Listen kid, I'm know I'm a charmer,
+<ce>                   Listen kid, I know I'm a charmer,
 <ce>                     but them harpies are waiting,
 <ce>                     and make sure to get all five
 <ce>                            of 'em, get it?
@@ -108,7 +108,7 @@ Item _reward_ gold
 
 Person _questgiver_ group Questor
 
-Place _mondung_ remote dungeon10
+Place _mondung_ remote dungeon
 Place _newdung_ remote dungeon
 
 Clock _1stparton_ 00:00 0 flag 17 range 0 2
@@ -136,8 +136,12 @@ _qgclicked_ task:
 _1stparton_ task:
 	end quest 
 
-_S.04_ task:
-	create foe _monster_ every 15 minutes 20 times with 50% success 
+variable _S.04_
+_spawnmonster_ task:
+	when _S.04_ and not _mondead_
+	create foe _monster_ every 45 minutes 15 times with 25% success 
+-- this spawn rate was accelerated in 2017, player feedback says it's rather unfair.
+-- players need time to heal for several hours amid enemy spawns.
 
 _clearclick_ task:
 	when _qgclicked_ and not _mondead_
