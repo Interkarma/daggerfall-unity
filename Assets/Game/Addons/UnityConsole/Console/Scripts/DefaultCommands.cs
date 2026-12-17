@@ -866,8 +866,8 @@ namespace Wenzil.Console
         {
             public static readonly string name = "set_vsync";
             public static readonly string error = "Failed to toggle vsync";
-            public static readonly string description = "Set Vertical Sync count. Must be 0, 1, 2;";
-            public static readonly string usage = "set_vsync";
+            public static readonly string description = "Set Vertical Sync count. Values from 0 to 4;";
+            public static readonly string usage = "set_vsync [#]";
 
             public static string Execute(params string[] args)
             {
@@ -882,7 +882,7 @@ namespace Wenzil.Console
                     Console.Log(string.Format("Current VSync Count: {0}", UnityEngine.QualitySettings.vSyncCount));
                     return HelpCommand.Execute(SetVSync.name);
                 }
-                else if (count == 0 || count == 1 || count == 2)
+                else if (count >= 0 && count < 5)
                 {
                     UnityEngine.QualitySettings.vSyncCount = count;
                     return string.Format("Set vSyncCount to: {0}", UnityEngine.QualitySettings.vSyncCount.ToString());
