@@ -35,6 +35,8 @@ namespace DaggerfallWorkshop.Game
     [RequireComponent(typeof(LevitateMotor))]
     public class PlayerHeightChanger : MonoBehaviour
     {
+        public static PlayerHeightChanger Instance;
+
         private HeightChangeAction heightAction;
         public HeightChangeAction HeightAction
         {
@@ -99,8 +101,25 @@ namespace DaggerfallWorkshop.Game
             set { ChangeStandingHeightAdjustment(value); }
         }
 
+        //public bool to revert to old behavior
+        //returns eye position from body if bool is false, main camera position if true
+        public bool LegacyEyePosition = true;
+        public Vector3 EyePosition
+        {
+            get
+            {
+                if (LegacyEyePosition)
+                    return mainCamera.transform.position;
+
+                return controller.transform.position + controller.center + (Vector3.up * (controller.height / 2));
+            }
+        }
+
         private void Start()
         {
+            if (Instance == null)
+                Instance = this;
+
             playerMotor = GetComponent<PlayerMotor>();
             controller = GetComponent<CharacterController>();
             headBobber = GetComponent<HeadBobber>();
