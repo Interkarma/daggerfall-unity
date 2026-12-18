@@ -561,6 +561,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: dcffcd439a0b0a94e846036ea849c8ef, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  LegacyEyePosition: 1
 --- !u!114 &114232921892998986
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -575,12 +576,14 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   walkSpeedOverride: 6
   runSpeedOverride: 11
+  rideSpeedOverride: 1
   runningMode: 0
   sneakingMode: 0
   isRunning: 0
   isSneaking: 0
   updateWalkSpeed: 0
   updateRunSpeed: 0
+  updateRideSpeed: 0
 --- !u!114 &114607307154016044
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -854,7 +857,7 @@ MonoBehaviour:
     type: 2}
   RetroTexture1280x800: {fileID: 8400000, guid: 4fd1fe394b4a6124da53441565c432fc,
     type: 2}
-  RetroTexture1280x800_HUD: {fileID: 8400000, guid: 6adba8db9b87718458a1a5168fe64d1b,
+  RetroTexture1280x800_HUD: {fileID: 8400000, guid: 29f4b1216199df64483c55ba2e970399,
     type: 2}
   RetroTexture1440x1080: {fileID: 8400000, guid: c48b9240abb6bdb458adf00f99ebfb50,
     type: 2}
